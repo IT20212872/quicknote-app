@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -10,51 +10,90 @@ import {
 } from "react-native";
 import axios from "axios";
 
-// ⚠️ CHANGE THIS if using phone/emulator
 const API_URL = "http://localhost:5000";
 
 export default function HomeScreen() {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [token, setToken] = useState("");
+
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [notes, setNotes] = useState<any[]>([]);
   const [editId, setEditId] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadNotes();
-  }, []);
-
-  const loadNotes = async () => {
+  const register = async () => {
     try {
-      const res = await axios.get(`${API_URL}/api/notes`);
-      setNotes(res.data);
-    } catch (err) {
-      console.log("Error loading notes", err);
+      await axios.post(`${API_URL}/api/auth/register`, {
+        name,
+        email,
+        password
+      });
+      alert("Registered successfully. Now login.");
+    } catch (error: any) {
+      alert(error.response?.data?.message || "Registration failed");
     }
   };
 
-  const saveNote = async () => {
-    if (!title || !content) return;
-
+  const login = async () => {
     try {
-      if (editId) {
-        await axios.put(`${API_URL}/api/notes/${editId}`, {
-          title,
-          content
-        });
-        setEditId(null);
-      } else {
-        await axios.post(`${API_URL}/api/notes`, {
-          title,
-          content
-        });
-      }
+      const res = await axios.post(`${API_URL}/api/auth/login`, {
+        email,
+        password
+      });
 
-      setTitle("");
-      setContent("");
-      loadNotes();
-    } catch (err) {
-      console.log("Error saving note", err);
+      setToken(res.data.token);
+      setIsLoggedIn(true);
+      alert("Login successful");
+      loadNotes(res.data.token);
+    } catch (error: any) {
+      alert(error.response?.data?.message || "Login failed");
     }
+  };
+
+  const loadNotes = async (authToken = token) => {
+    const res = await axios.get(`${API_URL}/api/notes`, {
+      headers: {
+        Authorization: `Bearer ${authToken}`
+      }
+    });
+
+    setNotes(res.data);
+  };
+
+  const saveNote = async () => {
+    if (!title || !content) {
+      alert("Please enter title and content");
+      return;
+    }
+
+    const config = {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    };
+
+    if (editId) {
+      await axios.put(
+        `${API_URL}/api/notes/${editId}`,
+        { title, content },
+        config
+      );
+      setEditId(null);
+    } else {
+      await axios.post(
+        `${API_URL}/api/notes`,
+        { title, content },
+        config
+      );
+    }
+
+    setTitle("");
+    setContent("");
+    loadNotes();
   };
 
   const editNote = (note: any) => {
@@ -64,17 +103,67 @@ export default function HomeScreen() {
   };
 
   const deleteNote = async (id: string) => {
-    try {
-      await axios.delete(`${API_URL}/api/notes/${id}`);
-      loadNotes();
-    } catch (err) {
-      console.log("Error deleting note", err);
-    }
+    await axios.delete(`${API_URL}/api/notes/${id}`, {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    });
+
+    loadNotes();
   };
+
+  const logout = () => {
+    setIsLoggedIn(false);
+    setToken("");
+    setNotes([]);
+    setEmail("");
+    setPassword("");
+  };
+
+  if (!isLoggedIn) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.heading}>QuickNote Login</Text>
+
+        <TextInput
+          style={styles.input}
+          placeholder="Name for registration"
+          placeholderTextColor="#555"
+          value={name}
+          onChangeText={setName}
+        />
+
+        <TextInput
+          style={styles.input}
+          placeholder="Email"
+          placeholderTextColor="#555"
+          value={email}
+          onChangeText={setEmail}
+        />
+
+        <TextInput
+          style={styles.input}
+          placeholder="Password"
+          placeholderTextColor="#555"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+        />
+
+        <Button title="Register" onPress={register} />
+
+        <View style={{ height: 10 }} />
+
+        <Button title="Login" onPress={login} />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
-      <Text style={styles.heading}>QuickNote</Text>
+      <Text style={styles.heading}>📝 QuickNote</Text>
+
+      <Button title="Logout" onPress={logout} />
 
       <TextInput
         style={styles.input}
@@ -106,11 +195,11 @@ export default function HomeScreen() {
             <Text style={{ color: "black" }}>{item.content}</Text>
 
             <TouchableOpacity onPress={() => editNote(item)}>
-              <Text style={{ color: "blue" }}>Edit</Text>
+              <Text style={styles.edit}>Edit</Text>
             </TouchableOpacity>
 
             <TouchableOpacity onPress={() => deleteNote(item.id)}>
-              <Text style={{ color: "red" }}>Delete</Text>
+              <Text style={styles.delete}>Delete</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -138,17 +227,28 @@ const styles = StyleSheet.create({
     color: "black",
     padding: 10,
     marginBottom: 10,
-    backgroundColor: "white"
+    backgroundColor: "white",
+    borderRadius: 8
   },
   noteBox: {
     borderWidth: 1,
     borderColor: "#ccc",
-    padding: 10,
+    padding: 12,
     marginTop: 10,
-    backgroundColor: "#f5f5f5"
+    backgroundColor: "#f5f5f5",
+    borderRadius: 10
   },
   noteTitle: {
     fontWeight: "bold",
-    color: "black"
+    color: "black",
+    fontSize: 16
+  },
+  edit: {
+    color: "blue",
+    marginTop: 8
+  },
+  delete: {
+    color: "red",
+    marginTop: 5
   }
 });
